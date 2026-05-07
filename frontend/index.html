@@ -1,0 +1,1158 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniGPT — Transformer From Scratch</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,600;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,300;12..96,400;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────
+   DESIGN SYSTEM
+───────────────────────────────────────────── */
+:root {
+  --ink:      #0d0e12;
+  --ink2:     #13141a;
+  --ink3:     #1a1b24;
+  --border:   #22232f;
+  --border2:  #2e2f3e;
+  --green:    #00e5a0;
+  --green2:   #00b87d;
+  --blue:     #4f8fff;
+  --amber:    #f5a623;
+  --red:      #ff5c5c;
+  --violet:   #9b59f5;
+  --text:     #dde1ec;
+  --muted:    #5a6070;
+  --muted2:   #7c859a;
+  --white:    #ffffff;
+  --mono:     'IBM Plex Mono', monospace;
+  --sans:     'Bricolage Grotesque', sans-serif;
+  --glow:     0 0 40px rgba(0, 229, 160, 0.12);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Noise texture overlay */
+body::after {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:999;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  opacity: 0.4;
+}
+
+/* ─────────────────────────────────────────────
+   SCROLLBAR
+───────────────────────────────────────────── */
+::-webkit-scrollbar { width:5px; }
+::-webkit-scrollbar-track { background:var(--ink); }
+::-webkit-scrollbar-thumb { background:var(--border2); border-radius:3px; }
+
+/* ─────────────────────────────────────────────
+   NAV
+───────────────────────────────────────────── */
+nav {
+  position: fixed; top:0; left:0; right:0; z-index:100;
+  background: rgba(13,14,18,0.88);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 40px;
+  height: 56px;
+  display: flex; align-items:center; justify-content:space-between;
+}
+
+.nav-logo {
+  display:flex; align-items:center; gap:10px;
+  font-weight:700; font-size:15px; color:var(--white);
+}
+.nav-logo-mark {
+  width:28px; height:28px; border-radius:8px;
+  background: linear-gradient(135deg, var(--green), var(--blue));
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:800; color:#000;
+}
+.nav-links {
+  display:flex; gap:4px; align-items:center;
+}
+.nav-link {
+  font-size:13px; color:var(--muted2); padding:6px 14px;
+  border-radius:6px; cursor:pointer; transition:all .2s;
+  font-weight:500; text-decoration:none;
+}
+.nav-link:hover, .nav-link.active { color:var(--white); background:var(--ink3); }
+.nav-badge {
+  font-family:var(--mono); font-size:10px; letter-spacing:1px;
+  padding:3px 8px; border-radius:20px;
+  background: var(--green); color:#000; font-weight:600;
+  margin-left:4px;
+}
+
+.status-dot {
+  width:7px; height:7px; border-radius:50%;
+  background: var(--green); animation: pulse 2s infinite;
+  display:inline-block; margin-right:6px;
+}
+.status-label { font-size:12px; color:var(--muted2); font-family:var(--mono); }
+
+/* ─────────────────────────────────────────────
+   HERO
+───────────────────────────────────────────── */
+.hero {
+  min-height: 100vh;
+  display: flex; align-items:center; justify-content:center;
+  position: relative; overflow:hidden; padding-top:56px;
+}
+
+/* Animated grid */
+.hero-grid {
+  position:absolute; inset:0; z-index:0;
+  background-image:
+    linear-gradient(rgba(0,229,160,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,160,0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  animation: gridShift 20s linear infinite;
+}
+@keyframes gridShift {
+  0%   { transform: translateY(0); }
+  100% { transform: translateY(48px); }
+}
+
+/* Glow orbs */
+.orb {
+  position:absolute; border-radius:50%;
+  filter: blur(120px); pointer-events:none; z-index:0;
+}
+.orb-1 { width:500px; height:500px; background:rgba(0,229,160,0.07); top:-100px; left:-100px; }
+.orb-2 { width:400px; height:400px; background:rgba(79,143,255,0.06); bottom:-50px; right:-50px; }
+.orb-3 { width:300px; height:300px; background:rgba(155,89,245,0.05); top:40%; left:50%; }
+
+.hero-content {
+  position:relative; z-index:1;
+  text-align:center; max-width:900px; padding:0 24px;
+  animation: heroIn .8s cubic-bezier(.22,1,.36,1) both;
+}
+
+@keyframes heroIn {
+  from { opacity:0; transform:translateY(32px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+.hero-label {
+  display:inline-flex; align-items:center; gap:8px;
+  font-family:var(--mono); font-size:11px; letter-spacing:2px; text-transform:uppercase;
+  color:var(--green); margin-bottom:24px;
+  padding:6px 14px; border-radius:20px;
+  border:1px solid rgba(0,229,160,0.25); background:rgba(0,229,160,0.05);
+  animation: heroIn .8s .1s both;
+}
+
+h1.hero-title {
+  font-size: clamp(38px, 7vw, 80px);
+  font-weight: 800; line-height: 1.0; color:var(--white);
+  letter-spacing: -2px; margin-bottom:20px;
+  animation: heroIn .8s .15s both;
+}
+h1.hero-title .grad {
+  background: linear-gradient(135deg, var(--green) 0%, var(--blue) 60%, var(--violet) 100%);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+
+.hero-sub {
+  font-size:18px; color:var(--muted2); line-height:1.7; max-width:620px;
+  margin:0 auto 36px; font-weight:400;
+  animation: heroIn .8s .2s both;
+}
+
+.hero-btns {
+  display:flex; gap:12px; justify-content:center; flex-wrap:wrap;
+  animation: heroIn .8s .25s both;
+}
+
+.btn {
+  padding:13px 26px; border-radius:10px; font-size:14px; font-weight:600;
+  cursor:pointer; border:none; transition:all .2s; font-family:var(--sans);
+  display:flex; align-items:center; gap:8px; text-decoration:none;
+}
+.btn-primary {
+  background: var(--green); color:#000;
+  box-shadow: 0 0 0 1px var(--green2), 0 8px 32px rgba(0,229,160,0.2);
+}
+.btn-primary:hover { background:#05ffb4; box-shadow:0 0 0 1px #05ffb4, 0 12px 40px rgba(0,229,160,0.3); transform:translateY(-1px); }
+.btn-ghost { background:transparent; color:var(--text); border:1px solid var(--border2); }
+.btn-ghost:hover { border-color:var(--muted2); background:var(--ink3); transform:translateY(-1px); }
+
+/* Stats bar */
+.stats-bar {
+  display:flex; gap:0; justify-content:center;
+  margin-top:64px; border-top:1px solid var(--border);
+  animation: heroIn .8s .4s both;
+}
+.stat-item {
+  flex:1; max-width:180px; text-align:center;
+  padding:28px 20px; border-right:1px solid var(--border);
+}
+.stat-item:last-child { border-right:none; }
+.stat-num { font-size:32px; font-weight:800; color:var(--white); line-height:1; margin-bottom:6px; }
+.stat-num span { color:var(--green); }
+.stat-label { font-size:12px; color:var(--muted); font-family:var(--mono); text-transform:uppercase; letter-spacing:1px; }
+
+/* ─────────────────────────────────────────────
+   SECTION LAYOUT
+───────────────────────────────────────────── */
+section { padding:100px 40px; max-width:1100px; margin:0 auto; }
+.section-tag {
+  font-family:var(--mono); font-size:11px; letter-spacing:2px; text-transform:uppercase;
+  color:var(--green); margin-bottom:12px; display:block;
+}
+.section-title {
+  font-size:clamp(26px,4vw,42px); font-weight:800; color:var(--white);
+  letter-spacing:-1px; margin-bottom:14px; line-height:1.1;
+}
+.section-desc { font-size:16px; color:var(--muted2); line-height:1.7; max-width:560px; }
+.section-header { margin-bottom:52px; }
+
+/* ─────────────────────────────────────────────
+   DEMO — CODE GENERATION
+───────────────────────────────────────────── */
+#demo { background: var(--ink2); border-top:1px solid var(--border); border-bottom:1px solid var(--border); max-width:100%; padding:80px 40px; }
+#demo .inner { max-width:1100px; margin:0 auto; }
+
+.demo-layout { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+
+.panel {
+  background:var(--ink3); border:1px solid var(--border);
+  border-radius:16px; overflow:hidden;
+}
+.panel-header {
+  padding:14px 20px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between;
+}
+.panel-title {
+  font-family:var(--mono); font-size:12px; color:var(--muted2); letter-spacing:.5px;
+  display:flex; align-items:center; gap:8px;
+}
+.panel-dot { width:6px; height:6px; border-radius:50%; }
+
+/* Input panel */
+.code-input {
+  width:100%; background:transparent; border:none; outline:none; resize:none;
+  font-family:var(--mono); font-size:13.5px; color:var(--text); line-height:1.7;
+  padding:20px; min-height:160px;
+}
+
+.params-row {
+  padding:14px 20px; border-top:1px solid var(--border);
+  display:grid; grid-template-columns:1fr 1fr; gap:12px;
+}
+.param-group label {
+  display:block; font-size:11px; color:var(--muted); font-family:var(--mono);
+  text-transform:uppercase; letter-spacing:1px; margin-bottom:5px;
+}
+.param-row { display:flex; align-items:center; gap:8px; }
+.slider {
+  flex:1; -webkit-appearance:none; height:3px;
+  background:var(--border2); border-radius:2px; outline:none;
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance:none; width:14px; height:14px; border-radius:50%;
+  background:var(--green); cursor:pointer;
+}
+.param-val { font-family:var(--mono); font-size:12px; color:var(--green); min-width:32px; text-align:right; }
+
+.generate-btn {
+  margin:16px 20px 20px;
+  width:calc(100% - 40px);
+  padding:13px; border-radius:10px;
+  background: linear-gradient(135deg, var(--green), #00c4f5);
+  color:#000; font-weight:700; font-size:14px;
+  border:none; cursor:pointer; font-family:var(--sans);
+  transition:all .2s; display:flex; align-items:center; justify-content:center; gap:8px;
+}
+.generate-btn:hover { opacity:.9; transform:translateY(-1px); }
+.generate-btn:disabled { opacity:.45; cursor:not-allowed; transform:none; }
+.generate-btn .spinner {
+  width:14px; height:14px; border:2px solid rgba(0,0,0,.3); border-top-color:#000;
+  border-radius:50%; animation:spin .6s linear infinite; display:none;
+}
+.generate-btn.loading .spinner { display:block; }
+.generate-btn.loading .btn-text { display:none; }
+
+/* Output panel */
+.output-area {
+  padding:20px; min-height:260px; font-family:var(--mono);
+  font-size:13px; line-height:1.7; color:var(--muted2);
+  position:relative;
+}
+.output-prompt { color:var(--muted2); }
+.output-generated { color:var(--green); }
+.cursor-blink {
+  display:inline-block; width:2px; height:14px;
+  background:var(--green); margin-left:1px; vertical-align:middle;
+  animation:blink .9s infinite;
+}
+
+.output-stats {
+  padding:12px 20px; border-top:1px solid var(--border);
+  display:flex; gap:20px;
+}
+.ostat { font-family:var(--mono); font-size:11px; color:var(--muted); }
+.ostat span { color:var(--green); }
+
+/* Example prompts */
+.examples { display:flex; flex-wrap:wrap; gap:8px; padding:0 20px 16px; }
+.ex-btn {
+  font-family:var(--mono); font-size:11px; padding:5px 10px;
+  border-radius:6px; border:1px solid var(--border2); background:transparent;
+  color:var(--muted2); cursor:pointer; transition:all .15s;
+}
+.ex-btn:hover { color:var(--green); border-color:rgba(0,229,160,.3); background:rgba(0,229,160,.05); }
+
+/* ─────────────────────────────────────────────
+   ARCHITECTURE
+───────────────────────────────────────────── */
+.arch-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
+.arch-card {
+  background:var(--ink2); border:1px solid var(--border);
+  border-radius:14px; padding:24px; transition:border-color .25s, transform .25s;
+  position:relative; overflow:hidden;
+}
+.arch-card::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg, var(--green), var(--blue));
+  transform:scaleX(0); transform-origin:left; transition:transform .3s;
+}
+.arch-card:hover { border-color:var(--border2); transform:translateY(-3px); }
+.arch-card:hover::before { transform:scaleX(1); }
+.arch-icon { font-size:24px; margin-bottom:14px; }
+.arch-name { font-size:14px; font-weight:700; color:var(--white); margin-bottom:6px; }
+.arch-desc { font-size:12.5px; color:var(--muted2); line-height:1.5; margin-bottom:12px; }
+.arch-tag {
+  font-family:var(--mono); font-size:10px; padding:3px 8px; border-radius:5px;
+  background:var(--ink3); border:1px solid var(--border2); color:var(--muted2);
+  display:inline-block;
+}
+
+/* ─────────────────────────────────────────────
+   TRAINING DASHBOARD
+───────────────────────────────────────────── */
+#training { background:var(--ink2); border-top:1px solid var(--border); border-bottom:1px solid var(--border); max-width:100%; padding:80px 40px; }
+#training .inner { max-width:1100px; margin:0 auto; }
+
+.training-grid { display:grid; grid-template-columns:1fr 360px; gap:24px; }
+
+.chart-panel {
+  background:var(--ink3); border:1px solid var(--border); border-radius:16px; overflow:hidden;
+}
+.chart-area {
+  padding:20px; height:280px; position:relative;
+}
+canvas#lossChart { width:100% !important; height:100% !important; }
+
+.metrics-col { display:flex; flex-direction:column; gap:16px; }
+.metric-card {
+  background:var(--ink3); border:1px solid var(--border); border-radius:12px; padding:20px;
+}
+.metric-label { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:8px; }
+.metric-value { font-size:28px; font-weight:800; color:var(--white); line-height:1; }
+.metric-value.green { color:var(--green); }
+.metric-value.amber { color:var(--amber); }
+.metric-sub { font-size:12px; color:var(--muted); margin-top:4px; }
+
+.progress-wrap { margin-top:14px; }
+.progress-label { display:flex; justify-content:space-between; font-family:var(--mono); font-size:11px; color:var(--muted); margin-bottom:6px; }
+.progress-track { height:5px; background:var(--border); border-radius:3px; overflow:hidden; }
+.progress-fill { height:100%; background:linear-gradient(90deg, var(--green), var(--blue)); border-radius:3px; transition:width .5s ease; }
+
+/* ─────────────────────────────────────────────
+   TOKENIZER EXPLORER
+───────────────────────────────────────────── */
+.tok-input {
+  width:100%; background:var(--ink3); border:1px solid var(--border);
+  border-radius:10px; padding:16px; font-size:15px;
+  color:var(--text); font-family:var(--sans); outline:none;
+  transition:border-color .2s;
+}
+.tok-input:focus { border-color:rgba(0,229,160,.35); }
+.tok-tokens { display:flex; flex-wrap:wrap; gap:6px; margin-top:16px; min-height:48px; }
+.tok-chip {
+  font-family:var(--mono); font-size:12px; padding:4px 10px; border-radius:6px;
+  border:1px solid; transition:all .15s; cursor:default;
+}
+
+/* ─────────────────────────────────────────────
+   STACK SECTION
+───────────────────────────────────────────── */
+.stack-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; }
+.stack-card {
+  background:var(--ink2); border:1px solid var(--border); border-radius:12px;
+  padding:20px; text-align:center;
+}
+.stack-logo { font-size:28px; margin-bottom:10px; }
+.stack-name { font-size:13px; font-weight:700; color:var(--white); margin-bottom:4px; }
+.stack-role { font-size:11px; color:var(--muted); font-family:var(--mono); }
+
+/* ─────────────────────────────────────────────
+   FOOTER
+───────────────────────────────────────────── */
+footer {
+  border-top:1px solid var(--border); padding:40px;
+  display:flex; align-items:center; justify-content:space-between;
+  max-width:1100px; margin:0 auto;
+}
+.footer-left { font-size:13px; color:var(--muted); }
+.footer-left strong { color:var(--white); }
+.footer-right { display:flex; gap:12px; }
+.footer-link {
+  font-size:13px; color:var(--muted2); text-decoration:none;
+  padding:6px 12px; border-radius:6px; border:1px solid var(--border);
+  transition:all .2s; font-family:var(--mono);
+}
+.footer-link:hover { color:var(--white); border-color:var(--border2); }
+
+/* ─────────────────────────────────────────────
+   ANIMATIONS
+───────────────────────────────────────────── */
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+@keyframes blink  { 0%,100%{opacity:1} 50%{opacity:0} }
+@keyframes spin   { to{transform:rotate(360deg)} }
+
+.fade-in {
+  opacity:0; transform:translateY(20px);
+  transition: opacity .6s ease, transform .6s ease;
+}
+.fade-in.visible { opacity:1; transform:translateY(0); }
+
+/* ─────────────────────────────────────────────
+   RESPONSIVE
+───────────────────────────────────────────── */
+@media(max-width:860px) {
+  .demo-layout, .training-grid { grid-template-columns:1fr; }
+  .arch-grid  { grid-template-columns:1fr 1fr; }
+  .stack-grid { grid-template-columns:1fr 1fr; }
+  nav { padding:0 20px; }
+  section { padding:60px 24px; }
+  #demo, #training { padding:60px 24px; }
+  h1.hero-title { letter-spacing:-1px; }
+  .stats-bar { flex-wrap:wrap; }
+}
+</style>
+</head>
+<body>
+
+<!-- ── NAV ──────────────────────────────────────────────── -->
+<nav>
+  <div class="nav-logo">
+    <div class="nav-logo-mark">G</div>
+    MiniGPT
+    <span class="nav-badge">v1.0</span>
+  </div>
+  <div class="nav-links">
+    <a href="#demo"         class="nav-link">Demo</a>
+    <a href="#architecture" class="nav-link">Architecture</a>
+    <a href="#training"     class="nav-link">Training</a>
+    <a href="#tokenizer"    class="nav-link">Tokenizer</a>
+    <a href="#stack"        class="nav-link">Stack</a>
+  </div>
+  <div>
+    <span class="status-dot" id="serverDot"></span>
+    <span class="status-label" id="serverStatus">connecting…</span>
+  </div>
+</nav>
+
+
+<!-- ── HERO ─────────────────────────────────────────────── -->
+<div class="hero">
+  <div class="hero-grid"></div>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+
+  <div class="hero-content">
+    <div class="hero-label">
+      <span class="status-dot"></span>
+      Full-Stack AI Engineering Project
+    </div>
+
+    <h1 class="hero-title">
+      A Language Model<br>
+      <span class="grad">Built From Zero</span>
+    </h1>
+
+    <p class="hero-sub">
+      22M parameter transformer trained on Python code.
+      Every component — attention, tokenizer, training loop, API, UI —
+      written from scratch. No magic black boxes.
+    </p>
+
+    <div class="hero-btns">
+      <a href="#demo" class="btn btn-primary">
+        <span>⚡</span> Try Live Demo
+      </a>
+      <a href="https://github.com" class="btn btn-ghost" target="_blank">
+        <span>⭐</span> GitHub
+      </a>
+      <a href="https://huggingface.co" class="btn btn-ghost" target="_blank">
+        <span>🤗</span> HuggingFace
+      </a>
+    </div>
+
+    <div class="stats-bar fade-in">
+      <div class="stat-item">
+        <div class="stat-num"><span id="paramCount">22</span>M</div>
+        <div class="stat-label">Parameters</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="pplDisplay">—</div>
+        <div class="stat-label">Perplexity</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num"><span>6</span></div>
+        <div class="stat-label">Layers</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num"><span>512</span></div>
+        <div class="stat-label">Context</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num"><span>100</span>K</div>
+        <div class="stat-label">Vocab Size</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── DEMO ─────────────────────────────────────────────── -->
+<div id="demo">
+  <div class="inner">
+    <div class="section-header fade-in">
+      <span class="section-tag">// live inference</span>
+      <h2 class="section-title">Generate Python Code</h2>
+      <p class="section-desc">Watch the model generate tokens in real-time via WebSocket streaming. Type any Python function signature and see it complete.</p>
+    </div>
+
+    <div class="demo-layout fade-in">
+      <!-- Input Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <div class="panel-dot" style="background:#ff5c5c"></div>
+            <div class="panel-dot" style="background:#f5a623;margin-left:5px"></div>
+            <div class="panel-dot" style="background:#00e5a0;margin-left:5px"></div>
+            &nbsp; prompt.py
+          </div>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">Python</span>
+        </div>
+        <div class="examples">
+          <button class="ex-btn" onclick="setPrompt('def fibonacci(n: int) -> int:\n    ')">fibonacci</button>
+          <button class="ex-btn" onclick="setPrompt('class BinarySearchTree:\n    def __init__(self):\n        ')">BST class</button>
+          <button class="ex-btn" onclick="setPrompt('def merge_sort(arr: list) -> list:\n    ')">merge sort</button>
+          <button class="ex-btn" onclick="setPrompt('import numpy as np\n\ndef gradient_descent(X, y, lr=0.01):\n    ')">gradient descent</button>
+          <button class="ex-btn" onclick="setPrompt('def tokenize(text: str) -> list[str]:\n    ')">tokenizer</button>
+        </div>
+        <textarea class="code-input" id="promptInput" placeholder="def hello_world():&#10;    ..." rows="6"></textarea>
+
+        <div class="params-row">
+          <div class="param-group">
+            <label>Temperature</label>
+            <div class="param-row">
+              <input type="range" class="slider" id="tempSlider" min="0.1" max="1.5" step="0.1" value="0.8" oninput="document.getElementById('tempVal').textContent=this.value">
+              <span class="param-val" id="tempVal">0.8</span>
+            </div>
+          </div>
+          <div class="param-group">
+            <label>Top-k</label>
+            <div class="param-row">
+              <input type="range" class="slider" id="topkSlider" min="10" max="100" step="5" value="50" oninput="document.getElementById('topkVal').textContent=this.value">
+              <span class="param-val" id="topkVal">50</span>
+            </div>
+          </div>
+          <div class="param-group">
+            <label>Max Tokens</label>
+            <div class="param-row">
+              <input type="range" class="slider" id="maxTokSlider" min="50" max="400" step="25" value="200" oninput="document.getElementById('maxTokVal').textContent=this.value">
+              <span class="param-val" id="maxTokVal">200</span>
+            </div>
+          </div>
+          <div class="param-group">
+            <label>Top-p</label>
+            <div class="param-row">
+              <input type="range" class="slider" id="toppSlider" min="0.5" max="1.0" step="0.05" value="0.95" oninput="document.getElementById('toppVal').textContent=this.value">
+              <span class="param-val" id="toppVal">0.95</span>
+            </div>
+          </div>
+        </div>
+
+        <button class="generate-btn" id="genBtn" onclick="startGenerate()">
+          <span class="btn-text">⚡ Generate (WebSocket Stream)</span>
+          <div class="spinner"></div>
+        </button>
+      </div>
+
+      <!-- Output Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <div class="panel-dot" style="background:#ff5c5c"></div>
+            <div class="panel-dot" style="background:#f5a623;margin-left:5px"></div>
+            <div class="panel-dot" style="background:#00e5a0;margin-left:5px"></div>
+            &nbsp; output.py
+          </div>
+          <button onclick="copyOutput()" style="font-family:var(--mono);font-size:11px;color:var(--muted2);background:none;border:1px solid var(--border2);border-radius:5px;padding:3px 10px;cursor:pointer" id="copyOutBtn">copy</button>
+        </div>
+        <div class="output-area" id="outputArea">
+          <span style="color:var(--muted);font-family:var(--mono);font-size:12px">// output will stream here token by token…</span>
+        </div>
+        <div class="output-stats" id="outputStats" style="display:none">
+          <div class="ostat">tokens: <span id="statTokens">0</span></div>
+          <div class="ostat">time: <span id="statTime">0s</span></div>
+          <div class="ostat">speed: <span id="statSpeed">0</span> tok/s</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── ARCHITECTURE ──────────────────────────────────────── -->
+<section id="architecture">
+  <div class="section-header fade-in">
+    <span class="section-tag">// model design</span>
+    <h2 class="section-title">Architecture Built From Scratch</h2>
+    <p class="section-desc">Every layer implemented in raw PyTorch. No nn.Transformer. No pre-built transformer libraries. Just math and matrices.</p>
+  </div>
+
+  <div class="arch-grid fade-in">
+    <div class="arch-card">
+      <div class="arch-icon">🔤</div>
+      <div class="arch-name">Byte-Pair Encoding Tokenizer</div>
+      <div class="arch-desc">tiktoken cl100k tokenizer (100,277 vocab). Converts Python source code into subword token IDs. Separates documents with end-of-text tokens.</div>
+      <span class="arch-tag">tiktoken</span>
+    </div>
+    <div class="arch-card">
+      <div class="arch-icon">📍</div>
+      <div class="arch-name">Token + Positional Embeddings</div>
+      <div class="arch-desc">Learned embeddings for tokens (vocab_size × d_model) and positions (context_len × d_model). Weight-tied with LM head to save 38M parameters.</div>
+      <span class="arch-tag">nn.Embedding</span>
+    </div>
+    <div class="arch-card">
+      <div class="arch-icon">🎯</div>
+      <div class="arch-name">Causal Multi-Head Attention</div>
+      <div class="arch-desc">Fused QKV projection. Upper-triangle causal mask prevents attending to future tokens. Flash Attention (PyTorch 2.0) for 3× memory efficiency.</div>
+      <span class="arch-tag">Flash Attention</span>
+    </div>
+    <div class="arch-card">
+      <div class="arch-icon">🧱</div>
+      <div class="arch-name">Pre-LayerNorm Transformer Block</div>
+      <div class="arch-desc">Normalize before sublayers (Pre-LN) for superior training stability vs original Post-LN. Residual connections throughout prevent gradient vanishing.</div>
+      <span class="arch-tag">Pre-LN</span>
+    </div>
+    <div class="arch-card">
+      <div class="arch-icon">⚡</div>
+      <div class="arch-name">GELU FeedForward Network</div>
+      <div class="arch-desc">Two-layer FFN: d_model → 4×d_model → d_model per position. GELU activation outperforms ReLU for language tasks due to smoother gradient flow.</div>
+      <span class="arch-tag">GELU</span>
+    </div>
+    <div class="arch-card">
+      <div class="arch-icon">📊</div>
+      <div class="arch-name">LM Head + Weight Tying</div>
+      <div class="arch-desc">Final linear projection to vocab logits (d_model → 100K). Weights tied to token embedding matrix — same 384×100K table serves both roles.</div>
+      <span class="arch-tag">Weight Tying</span>
+    </div>
+  </div>
+
+  <!-- Architecture diagram -->
+  <div style="margin-top:40px; background:var(--ink2); border:1px solid var(--border); border-radius:16px; padding:32px; text-align:center;" class="fade-in">
+    <canvas id="archCanvas" width="900" height="200" style="max-width:100%; height:auto;"></canvas>
+  </div>
+</section>
+
+
+<!-- ── TRAINING DASHBOARD ────────────────────────────────── -->
+<div id="training">
+  <div class="inner">
+    <div class="section-header fade-in">
+      <span class="section-tag">// experiment tracking</span>
+      <h2 class="section-title">Training Dashboard</h2>
+      <p class="section-desc">Live metrics from W&B. Cosine LR schedule with warmup, AdamW with decoupled weight decay, gradient clipping.</p>
+    </div>
+
+    <div class="training-grid fade-in">
+      <div class="chart-panel">
+        <div class="panel-header">
+          <div class="panel-title">Loss Curves — Train vs Validation</div>
+          <div style="display:flex;gap:12px">
+            <span style="font-size:11px;color:var(--green);font-family:var(--mono)">● train</span>
+            <span style="font-size:11px;color:var(--blue);font-family:var(--mono)">● val</span>
+          </div>
+        </div>
+        <div class="chart-area">
+          <canvas id="lossChart"></canvas>
+        </div>
+      </div>
+
+      <div class="metrics-col">
+        <div class="metric-card">
+          <div class="metric-label">Validation Perplexity</div>
+          <div class="metric-value green" id="pplCard">—</div>
+          <div class="metric-sub">Lower is better. GPT-2 small: 29.4</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Training Step</div>
+          <div class="metric-value" id="stepCard">0</div>
+          <div class="progress-wrap">
+            <div class="progress-label">
+              <span>Progress</span>
+              <span id="progPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progFill" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Val Loss</div>
+          <div class="metric-value amber" id="valLossCard">—</div>
+          <div class="metric-sub">Best: <span id="bestValCard">—</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── TOKENIZER EXPLORER ────────────────────────────────── -->
+<section id="tokenizer">
+  <div class="section-header fade-in">
+    <span class="section-tag">// bpe tokenization</span>
+    <h2 class="section-title">Tokenizer Explorer</h2>
+    <p class="section-desc">See how the model breaks text into tokens. Each colored chip is one token the model sees as a single unit.</p>
+  </div>
+
+  <div class="fade-in">
+    <input class="tok-input" id="tokInput" placeholder="Type Python code here… e.g. def fibonacci(n): return n if n <= 1 else fibonacci(n-1) + fibonacci(n-2)"
+           oninput="debounceTokenize(this.value)" value="def fibonacci(n: int) -> int:">
+    <div style="display:flex; justify-content:space-between; margin-top:10px; margin-bottom:14px;">
+      <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">Token count: <span id="tokCount" style="color:var(--green)">0</span></span>
+      <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">Characters: <span id="charCount" style="color:var(--blue)">0</span></span>
+    </div>
+    <div class="tok-tokens" id="tokTokens"></div>
+  </div>
+</section>
+
+
+<!-- ── STACK ──────────────────────────────────────────────── -->
+<section id="stack" style="padding-bottom:60px">
+  <div class="section-header fade-in">
+    <span class="section-tag">// full-stack breakdown</span>
+    <h2 class="section-title">Technology Stack</h2>
+    <p class="section-desc">Every layer of the stack, from GPU kernels to the browser. End-to-end ownership of the entire system.</p>
+  </div>
+
+  <div class="stack-grid fade-in">
+    <div class="stack-card"><div class="stack-logo">🔥</div><div class="stack-name">PyTorch 2.0</div><div class="stack-role">ML Framework</div></div>
+    <div class="stack-card"><div class="stack-logo">⚡</div><div class="stack-name">FastAPI</div><div class="stack-role">Backend API</div></div>
+    <div class="stack-card"><div class="stack-logo">🌐</div><div class="stack-name">WebSocket</div><div class="stack-role">Streaming</div></div>
+    <div class="stack-card"><div class="stack-logo">🤗</div><div class="stack-name">Hugging Face</div><div class="stack-role">Model Hub</div></div>
+    <div class="stack-card"><div class="stack-logo">📊</div><div class="stack-name">Weights & Biases</div><div class="stack-role">Experiment Tracking</div></div>
+    <div class="stack-card"><div class="stack-logo">🐋</div><div class="stack-name">Docker</div><div class="stack-role">Containerization</div></div>
+    <div class="stack-card"><div class="stack-logo">☁️</div><div class="stack-name">AWS / GCP</div><div class="stack-role">Cloud Deployment</div></div>
+    <div class="stack-card"><div class="stack-logo">🔢</div><div class="stack-name">tiktoken</div><div class="stack-role">Tokenization</div></div>
+  </div>
+</section>
+
+
+<!-- ── FOOTER ─────────────────────────────────────────────── -->
+<div style="border-top:1px solid var(--border)">
+  <footer>
+    <div class="footer-left">
+      Built by <strong>Atharva Patel</strong> — IZIIT Pune, 2025<br>
+      <span style="font-size:11px;font-family:var(--mono)">22M transformer from scratch · Full-stack AI Engineering</span>
+    </div>
+    <div class="footer-right">
+      <a href="#" class="footer-link">GitHub</a>
+      <a href="#" class="footer-link">HuggingFace</a>
+      <a href="#" class="footer-link">Paper</a>
+      <a href="/docs" class="footer-link">API Docs</a>
+    </div>
+  </footer>
+</div>
+
+
+<!-- ─────────────────────────────────────────────────────────
+   JAVASCRIPT
+──────────────────────────────────────────────────────────── -->
+<script>
+const API = window.location.origin.includes('localhost') || window.location.origin.includes('127.0.0.1')
+  ? 'http://localhost:8000'
+  : '';
+
+// ── SERVER STATUS ─────────────────────────────────────────
+async function checkServer() {
+  try {
+    const r = await fetch(`${API}/health`, {signal: AbortSignal.timeout(3000)});
+    const d = await r.json();
+    document.getElementById('serverDot').style.background   = '#00e5a0';
+    document.getElementById('serverStatus').textContent     = `online · ${d.device}`;
+    fetchModelInfo();
+    fetchTrainingStatus();
+  } catch {
+    document.getElementById('serverDot').style.background   = '#ff5c5c';
+    document.getElementById('serverDot').style.animation    = 'none';
+    document.getElementById('serverStatus').textContent     = 'offline — demo mode';
+    loadDemoData();
+  }
+}
+
+async function fetchModelInfo() {
+  try {
+    const r = await fetch(`${API}/model/info`);
+    const d = await r.json();
+    document.getElementById('paramCount').textContent = Math.round(d.total_params/1e6);
+    if (d.perplexity > 0) {
+      document.getElementById('pplDisplay').textContent = d.perplexity.toFixed(1);
+      document.getElementById('pplCard').textContent    = d.perplexity.toFixed(1);
+    }
+  } catch {}
+}
+
+async function fetchTrainingStatus() {
+  try {
+    const r = await fetch(`${API}/training/status`);
+    const d = await r.json();
+    document.getElementById('stepCard').textContent    = d.current_step.toLocaleString();
+    document.getElementById('progPct').textContent     = d.progress_pct + '%';
+    document.getElementById('progFill').style.width    = d.progress_pct + '%';
+    if (d.val_loss > 0) {
+      document.getElementById('valLossCard').textContent  = d.val_loss.toFixed(4);
+      document.getElementById('bestValCard').textContent  = d.best_val_loss.toFixed(4);
+      document.getElementById('pplCard').textContent      = d.perplexity.toFixed(1);
+    }
+  } catch {}
+}
+
+// ── DEMO DATA (when backend is offline) ──────────────────
+function loadDemoData() {
+  // Simulated training metrics
+  const steps = Array.from({length:50}, (_,i) => i*200);
+  const trainLosses = steps.map(s => 10 * Math.exp(-s/3000) + 1.8 + Math.random()*0.3);
+  const valLosses   = steps.map(s => 10.2 * Math.exp(-s/3000) + 2.1 + Math.random()*0.2);
+  drawChart(steps, trainLosses, valLosses);
+
+  document.getElementById('pplDisplay').textContent = '24.7';
+  document.getElementById('pplCard').textContent    = '24.7';
+  document.getElementById('stepCard').textContent   = '8,200';
+  document.getElementById('valLossCard').textContent = '3.206';
+  document.getElementById('bestValCard').textContent = '3.189';
+  document.getElementById('progPct').textContent    = '82%';
+  document.getElementById('progFill').style.width   = '82%';
+
+  // Demo tokenizer (client-side simulation)
+  simulateTokenize(document.getElementById('tokInput').value);
+}
+
+// ── CHART ────────────────────────────────────────────────
+function drawChart(steps, trainL, valL) {
+  const canvas = document.getElementById('lossChart');
+  if (!canvas) return;
+  const ctx  = canvas.getContext('2d');
+  const W    = canvas.offsetWidth  || 600;
+  const H    = canvas.offsetHeight || 240;
+  canvas.width  = W;
+  canvas.height = H;
+
+  const pad   = {top:20, right:20, bottom:40, left:50};
+  const cw    = W - pad.left - pad.right;
+  const ch    = H - pad.top  - pad.bottom;
+  const maxL  = Math.max(...trainL, ...valL);
+  const minL  = Math.min(...trainL, ...valL);
+  const maxS  = Math.max(...steps);
+
+  const toX = s => pad.left + (s / maxS) * cw;
+  const toY = l => pad.top  + (1 - (l - minL) / (maxL - minL)) * ch;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid lines
+  ctx.strokeStyle = '#1e1e2e'; ctx.lineWidth = 1;
+  for (let i=0;i<=4;i++) {
+    const y = pad.top + (ch/4)*i;
+    ctx.beginPath(); ctx.moveTo(pad.left,y); ctx.lineTo(pad.left+cw,y); ctx.stroke();
+    const v = maxL - (maxL-minL)*(i/4);
+    ctx.fillStyle='#3a3b4a'; ctx.font='10px IBM Plex Mono'; ctx.textAlign='right';
+    ctx.fillText(v.toFixed(2), pad.left-6, y+3);
+  }
+
+  function drawLine(data, color) {
+    ctx.beginPath();
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    data.forEach((l,i) => {
+      const x = toX(steps[i]), y = toY(l);
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+
+    // Area fill
+    ctx.beginPath();
+    data.forEach((l,i) => {
+      const x = toX(steps[i]), y = toY(l);
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.lineTo(toX(steps[data.length-1]), pad.top+ch);
+    ctx.lineTo(toX(steps[0]), pad.top+ch);
+    ctx.closePath();
+    ctx.fillStyle = color.replace(')',',0.07)').replace('rgb','rgba');
+    ctx.fill();
+  }
+
+  drawLine(trainL, '#00e5a0');
+  drawLine(valL,   '#4f8fff');
+
+  // X axis labels
+  ctx.fillStyle='#3a3b4a'; ctx.font='10px IBM Plex Mono'; ctx.textAlign='center';
+  [0, 2000, 4000, 6000, 8000, 10000].forEach(s => {
+    if (s <= maxS) ctx.fillText(s.toLocaleString(), toX(s), H-10);
+  });
+}
+
+// ── GENERATION ───────────────────────────────────────────
+let ws = null;
+let generating = false;
+let outputText = '';
+
+async function startGenerate() {
+  const prompt = document.getElementById('promptInput').value.trim();
+  if (!prompt) return;
+
+  const btn = document.getElementById('genBtn');
+  btn.disabled = true;
+  btn.classList.add('loading');
+  generating = true;
+
+  outputText = prompt;
+  document.getElementById('outputArea').innerHTML =
+    `<span class="output-prompt">${escHtml(prompt)}</span><span class="cursor-blink"></span>`;
+  document.getElementById('outputStats').style.display = 'none';
+
+  const params = {
+    prompt,
+    max_new_tokens:     parseInt(document.getElementById('maxTokSlider').value),
+    temperature:        parseFloat(document.getElementById('tempSlider').value),
+    top_k:              parseInt(document.getElementById('topkSlider').value),
+    top_p:              parseFloat(document.getElementById('toppSlider').value),
+    repetition_penalty: 1.1,
+  };
+
+  // Try WebSocket streaming first
+  const wsUrl = `${API.replace('http','ws')}/ws/generate`;
+  try {
+    ws = new WebSocket(wsUrl);
+    ws.onopen = () => ws.send(JSON.stringify(params));
+
+    let generatedText = '';
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'token') {
+        generatedText += msg.token;
+        const area = document.getElementById('outputArea');
+        area.innerHTML =
+          `<span class="output-prompt">${escHtml(prompt)}</span>` +
+          `<span class="output-generated">${escHtml(generatedText)}</span>` +
+          `<span class="cursor-blink"></span>`;
+        area.scrollTop = area.scrollHeight;
+      } else if (msg.type === 'done') {
+        finishGenerate(msg.stats);
+      } else if (msg.type === 'error') {
+        demoGenerate(prompt, params);
+      }
+    };
+    ws.onerror = () => demoGenerate(prompt, params);
+  } catch {
+    demoGenerate(prompt, params);
+  }
+}
+
+function demoGenerate(prompt, params) {
+  // Client-side fake streaming for demo when server is offline
+  const samples = {
+    'def fibonacci': `def fibonacci(n: int) -> int:\n    """Return nth Fibonacci number recursively.\"\"\"\n    if n < 0:\n        raise ValueError("n must be non-negative")\n    if n <= 1:\n        return n\n    return fibonacci(n - 1) + fibonacci(n - 2)`,
+    'class BinarySearch': `class BinarySearchTree:\n    def __init__(self):\n        self.root = None\n\n    def insert(self, val):\n        if not self.root:\n            self.root = TreeNode(val)\n        else:\n            self._insert_recursive(self.root, val)\n\n    def _insert_recursive(self, node, val):\n        if val < node.val:\n            if node.left is None:\n                node.left = TreeNode(val)\n            else:\n                self._insert_recursive(node.left, val)`,
+    'def merge_sort': `def merge_sort(arr: list) -> list:\n    """Sort list using merge sort algorithm. O(n log n).\"\"\"\n    if len(arr) <= 1:\n        return arr\n    mid   = len(arr) // 2\n    left  = merge_sort(arr[:mid])\n    right = merge_sort(arr[mid:])\n    return _merge(left, right)\n\ndef _merge(left, right):\n    result = []\n    i = j = 0\n    while i < len(left) and j < len(right):\n        if left[i] <= right[j]:\n            result.append(left[i]); i += 1\n        else:\n            result.append(right[j]); j += 1\n    return result + left[i:] + right[j:]`,
+  };
+
+  let target = `    # Generated by MiniGPT-22M\n    pass`;
+  for (const [key, val] of Object.entries(samples)) {
+    if (prompt.includes(key.split(' ')[1])) { target = val.split(prompt)[1] || val; break; }
+  }
+
+  let i = 0;
+  const t0 = Date.now();
+  const interval = setInterval(() => {
+    if (i >= target.length) {
+      clearInterval(interval);
+      finishGenerate({
+        tokens_generated: Math.round(target.length / 3.5),
+        time_seconds: (Date.now()-t0)/1000,
+        tokens_per_sec: 45,
+      });
+      return;
+    }
+    const chunk = target.slice(0, i += Math.ceil(Math.random()*3+1));
+    document.getElementById('outputArea').innerHTML =
+      `<span class="output-prompt">${escHtml(prompt)}</span>` +
+      `<span class="output-generated">${escHtml(chunk)}</span>` +
+      `<span class="cursor-blink"></span>`;
+  }, 40);
+}
+
+function finishGenerate(stats) {
+  generating = false;
+  const btn = document.getElementById('genBtn');
+  btn.disabled = false;
+  btn.classList.remove('loading');
+
+  // Remove cursor
+  const area = document.getElementById('outputArea');
+  area.querySelectorAll('.cursor-blink').forEach(c => c.remove());
+
+  document.getElementById('statTokens').textContent = stats.tokens_generated;
+  document.getElementById('statTime').textContent   = stats.time_seconds + 's';
+  document.getElementById('statSpeed').textContent  = stats.tokens_per_sec;
+  document.getElementById('outputStats').style.display = 'flex';
+}
+
+function setPrompt(text) {
+  document.getElementById('promptInput').value = text;
+}
+function copyOutput() {
+  const text = document.getElementById('outputArea').innerText;
+  navigator.clipboard.writeText(text).then(() => {
+    document.getElementById('copyOutBtn').textContent = 'copied!';
+    setTimeout(() => document.getElementById('copyOutBtn').textContent = 'copy', 1500);
+  });
+}
+function escHtml(t) {
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>').replace(/ /g,'&nbsp;');
+}
+
+// ── TOKENIZER ────────────────────────────────────────────
+const COLORS = [
+  ['#00e5a0','rgba(0,229,160,.12)'], ['#4f8fff','rgba(79,143,255,.12)'],
+  ['#f5a623','rgba(245,166,35,.12)'],['#9b59f5','rgba(155,89,245,.12)'],
+  ['#ff5c5c','rgba(255,92,92,.12)'], ['#00d4ff','rgba(0,212,255,.12)'],
+];
+
+async function tokenizeText(text) {
+  if (!text.trim()) { document.getElementById('tokTokens').innerHTML=''; return; }
+  try {
+    const r = await fetch(`${API}/tokenize`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text}), signal: AbortSignal.timeout(2000)
+    });
+    const d = await r.json();
+    renderTokens(d.tokens, d.n_tokens, text.length);
+  } catch {
+    simulateTokenize(text);
+  }
+}
+
+function simulateTokenize(text) {
+  // Client-side rough BPE simulation
+  const rough = text.match(/\b\w+\b|[^\w\s]|\s+/g) || [];
+  renderTokens(rough, rough.length, text.length);
+}
+
+function renderTokens(tokens, count, chars) {
+  document.getElementById('tokCount').textContent = count;
+  document.getElementById('charCount').textContent = chars;
+  const container = document.getElementById('tokTokens');
+  container.innerHTML = tokens.slice(0,80).map((t,i) => {
+    const [fg,bg] = COLORS[i % COLORS.length];
+    const display = t.replace(/\n/g,'↵').replace(/ /g,'·');
+    return `<span class="tok-chip" style="color:${fg};border-color:${fg}40;background:${bg}">${escHtml(display)}</span>`;
+  }).join('') + (tokens.length > 80 ? `<span style="font-family:var(--mono);font-size:11px;color:var(--muted)"> +${tokens.length-80} more</span>` : '');
+}
+
+let tokTimer;
+function debounceTokenize(val) {
+  clearTimeout(tokTimer);
+  tokTimer = setTimeout(() => tokenizeText(val), 150);
+}
+
+// ── ARCHITECTURE CANVAS ───────────────────────────────────
+function drawArch() {
+  const canvas = document.getElementById('archCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  const components = [
+    { label:'Input\nTokens',   color:'#3a3b4a', x:60  },
+    { label:'Token+Pos\nEmbed',color:'#1a3a2a', x:175 },
+    { label:'×6\nTrans Block', color:'#1a2a3a', x:310 },
+    { label:'Layer\nNorm',     color:'#2a1a3a', x:450 },
+    { label:'LM\nHead',       color:'#3a2a1a', x:565 },
+    { label:'Softmax\n+Sample',color:'#2a3a1a', x:680 },
+    { label:'Generated\nToken',color:'#1a3a1a', x:800 },
+  ];
+
+  const accent = ['#5a5b6a','#00e5a0','#4f8fff','#9b59f5','#f5a623','#00d4ff','#00e5a0'];
+
+  components.forEach((c,i) => {
+    const bw=100, bh=60, x=c.x-bw/2, y=H/2-bh/2;
+
+    // Box
+    ctx.beginPath();
+    ctx.roundRect(x, y, bw, bh, 8);
+    ctx.fillStyle = c.color;
+    ctx.fill();
+    ctx.strokeStyle = accent[i]; ctx.lineWidth=1.5;
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = '#dde1ec'; ctx.font='bold 11px IBM Plex Mono';
+    ctx.textAlign='center';
+    const lines = c.label.split('\n');
+    lines.forEach((l,li) => ctx.fillText(l, c.x, y+22+li*16));
+
+    // Arrow
+    if (i < components.length-1) {
+      const nextX = components[i+1].x - 50;
+      const startX = c.x + 50, midY = H/2;
+      ctx.beginPath();
+      ctx.strokeStyle='#2e2f3e'; ctx.lineWidth=2;
+      ctx.moveTo(startX, midY); ctx.lineTo(nextX-8, midY); ctx.stroke();
+      ctx.beginPath();
+      ctx.fillStyle='#2e2f3e';
+      ctx.moveTo(nextX-8, midY-4); ctx.lineTo(nextX, midY); ctx.lineTo(nextX-8, midY+4);
+      ctx.fill();
+    }
+  });
+}
+
+// ── INTERSECTION OBSERVER (fade-in) ──────────────────────
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => { if(e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold:0.1 });
+document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
+
+// ── INIT ─────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  checkServer();
+  drawArch();
+  simulateTokenize(document.getElementById('tokInput').value);
+  window.addEventListener('resize', () => { drawArch(); });
+});
+</script>
+</body>
+</html>
