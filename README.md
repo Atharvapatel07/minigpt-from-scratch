@@ -29,7 +29,7 @@
 
 ## 🚀 Run Locally
 ```bash
-git clone https://github.com/YOUR_USERNAME/minigpt-from-scratch
+git clone https://github.com/Atharvapatel07/minigpt-from-scratch
 cd minigpt-from-scratch
 pip install -r requirements.txt
 python scripts/prepare_data.py   # Download & tokenize dataset
