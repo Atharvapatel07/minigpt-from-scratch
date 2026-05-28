@@ -41,5 +41,5 @@ uvicorn backend.main:app --reload  # Start server → open localhost:8000
 [Insert W&B screenshot here]
 
 ## 📝 Author
-**Atharva Patel** · B.E. Information Technology · IZIIT Pune
+**Atharva Patel** · B.E. Information Technology · I2IT Pune
 [LinkedIn](https://linkedin.com/in/YOUR_PROFILE) · [HuggingFace](https://huggingface.co/YOUR_USERNAME)
