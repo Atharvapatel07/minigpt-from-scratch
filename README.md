@@ -42,4 +42,4 @@ uvicorn backend.main:app --reload  # Start server → open localhost:8000
 
 ## 📝 Author
 **Atharva Patel** · B.E. Information Technology · I2IT Pune
-[LinkedIn](https://linkedin.com/in/YOUR_PROFILE) · [HuggingFace](https://huggingface.co/YOUR_USERNAME)
+[LinkedIn](www.linkedin.com/in/atharva-a-patel-772233296) · [HuggingFace](https://huggingface.co/atharvapatel)
